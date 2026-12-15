@@ -1,4 +1,10 @@
 {
-  "blocked": ["vinscention", "krouch"],
-  "unblocked": ["Lobby"]
+  "blocked": [
+    "vinscention",
+    "krouch",
+    "812"
+  ],
+  "unblocked": [
+    "Lobby"
+  ]
 }
