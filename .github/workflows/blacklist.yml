@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: blacklist
+  group: blacklist-v2
 
 jobs:
   update:
