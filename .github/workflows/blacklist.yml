@@ -1,0 +1,88 @@
+name: Blacklist
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Что сделать"
+        type: choice
+        options: [block, unblock]
+        default: block
+      nicks:
+        description: "Ники через пробел или запятую"
+        required: true
+  # если blacklist.json поправили руками, он переподпишется сам
+  push:
+    paths: [blacklist.json]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: blacklist
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Изменить список
+        env:
+          ACTION: ${{ inputs.action }}
+          NICKS: ${{ inputs.nicks }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+          path = "blacklist.json"
+          data = {"blocked": [], "unblocked": []}
+          if os.path.exists(path):
+              with open(path, encoding="utf-8-sig") as f:
+                  data.update(json.load(f))
+          elif not os.environ["NICKS"]:
+              sys.exit("Нет файла blacklist.json")
+
+          nicks = [n for n in re.split(r"[\s,;]+", os.environ["NICKS"]) if n]
+          bad = [n for n in nicks if not re.fullmatch(r"[A-Za-z0-9_]{1,32}", n)]
+          if bad:
+              sys.exit("Неверные ники: " + ", ".join(bad))
+
+          if nicks:
+              add, remove = "blocked", "unblocked"
+              if os.environ["ACTION"] == "unblock":
+                  add, remove = remove, add
+              for n in nicks:
+                  data[remove] = [x for x in data[remove] if x.lower() != n.lower()]
+                  if n.lower() not in [x.lower() for x in data[add]]:
+                      data[add].append(n)
+              with open(path, "w", encoding="utf-8") as f:
+                  json.dump(data, f, indent=2)
+                  f.write("\n")
+          print(json.dumps(data, indent=2))
+          PY
+
+      - name: Подписать
+        env:
+          KEY: ${{ secrets.BLACKLIST_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::Не задан секрет BLACKLIST_PRIVATE_KEY"; exit 1; fi
+          pem="$RUNNER_TEMP/key.pem"
+          trap 'rm -f "$pem"' EXIT
+          printf '%s' "$KEY" | tr -d '[:space:]' | base64 -d | openssl pkey -inform DER -out "$pem"
+          openssl pkeyutl -sign -rawin -inkey "$pem" -in blacklist.json | base64 -w0 > blacklist.json.sig
+          {
+            echo "Публичный ключ (должен совпадать с PUBLIC_KEY_B64 в моде):"
+            echo
+            echo "    $(openssl pkey -in "$pem" -pubout -outform DER | base64 -w0)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Сохранить в репозиторий
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add blacklist.json blacklist.json.sig
+          if git diff --cached --quiet; then echo "Изменений нет"; exit 0; fi
+          git commit -m "Обновлён чёрный список"
+          git push
