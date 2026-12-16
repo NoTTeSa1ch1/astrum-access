@@ -22,7 +22,7 @@ permissions:
 # Не отменяем уже выполняющееся обновление: оно может быть посередине записи/подписи.
 concurrency:
   group: blacklist-v2
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   update:
